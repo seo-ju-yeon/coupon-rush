@@ -64,7 +64,7 @@ DB 제약과 애플리케이션의 동시성 제어는 역할이 다릅니다.
 
 Docker가 필요하고 컨테이너 시작 비용이 발생합니다. 운영 데이터가 있는 상태의 마이그레이션 시간, 배포 절차와 복구 절차는 검증하지 않았습니다.
 
-기본 `CouponRushApplicationTests`는 아직 Testcontainers를 사용하지 않아 로컬 PostgreSQL에 의존합니다. 전체 테스트 환경을 통일하는 과제는 [전체 테스트의 로컬 DB 의존](../troubleshooting/002-testcontainers-context-load.md)에 정리했습니다. `ddl-auto=validate`만으로 모든 DB 제약과 업무 규칙까지 검증했다고 보지 않습니다.
+`CouponRushApplicationTests`는 Testcontainers로 PostgreSQL 16을 시작하고 `@ServiceConnection`으로 접속 정보를 전달합니다. 로컬 PostgreSQL을 띄우지 않은 상태에서의 전체 테스트 재검증은 [컨텍스트 로딩 실패 원인과 대응](../troubleshooting/002-testcontainers-context-load.md)에 남은 과제로 기록했습니다. `ddl-auto=validate`만으로 모든 DB 제약과 업무 규칙까지 검증했다고 보지 않습니다.
 
 ## 관련 코드와 테스트
 

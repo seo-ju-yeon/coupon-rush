@@ -5,7 +5,7 @@
 | 문서 | 살펴본 문제 | 상태 |
 | --- | --- | --- |
 | [TS-001: 초과 발급은 없는데 낙관적 락 충돌로 요청이 실패하는 이유](001-optimistic-lock-conflict.md) | 데이터 정합성과 요청 실패 사유를 구분하고 Redis 락 적용 경로와 비교합니다. | 분석 및 비교 검증 완료 |
-| [TS-002: Testcontainers를 사용하는데 contextLoads가 로컬 DB에 연결하는 이유](002-testcontainers-context-load.md) | 테스트별 데이터베이스 설정 차이로 발생한 전체 테스트 실패를 분석합니다. | 원인 확인 · 개선 예정 |
+| [TS-002: contextLoads가 로컬 PostgreSQL에 연결해 실패한 원인과 대응](002-testcontainers-context-load.md) | 당시 컨텍스트 로딩이 실패한 원인과 PostgreSQL 컨테이너를 적용한 과정을 기록합니다. | Testcontainers 적용 완료 · 전체 테스트 재검증 대기 |
 
 두 기록은 기존 테스트 코드와 저장된 테스트 보고서를 근거로 작성했습니다. 보고서의 실행 범위와 결과는 [테스트 검증 기록](../testing.md)에서 확인할 수 있습니다.
 
