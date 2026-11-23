@@ -193,7 +193,7 @@ PostgreSQL 데이터도 삭제하고 처음부터 시작하려면 `docker compos
 
 ## 테스트
 
-Docker가 실행 중이어야 합니다. Gradle 테스트 작업은 테스트 전용 JWT 키를 주입하므로 별도의 `JWT_SECRET` 설정이 필요하지 않습니다.
+Gradle 테스트 작업은 테스트 전용 JWT 키를 주입하므로 별도의 `JWT_SECRET` 설정이 필요하지 않습니다.
 
 | 범위 | 확인 내용 |
 | --- | --- |
@@ -202,7 +202,7 @@ Docker가 실행 중이어야 합니다. Gradle 테스트 작업은 테스트 �
 | JWT | 클레임과 유효기간 설정, 위조 서명 거부 |
 | 동시성 | 락 방식별 동작, 실패 사유, 성공 건수와 DB 상태의 일치 |
 
-전체 테스트에는 로컬 PostgreSQL을 사용하는 `CouponRushApplicationTests`가 포함됩니다. 앞의 Compose 실행과 DB 준비 확인을 마친 뒤 실행합니다.
+Docker를 실행한 뒤 아래 명령으로 전체 테스트를 실행합니다. `CouponRushApplicationTests`를 포함한 DB 통합 테스트는 Testcontainers로 PostgreSQL을 시작하며, Redis가 필요한 테스트는 Redis 컨테이너도 시작합니다.
 
 ```bash
 ./gradlew test --rerun-tasks
@@ -217,7 +217,7 @@ Docker가 실행 중이어야 합니다. Gradle 테스트 작업은 테스트 �
   --tests 'dev.portfolio.couponrush.domain.coupon.service.CouponRedisLockConcurrencyTest'
 ```
 
-기존 실행 기록은 **81개 중 80개 성공, `contextLoads()` 1개 실패**입니다. 로컬 DB 연결 실패의 원인과 테스트별 환경 차이는 [테스트 실행 기록](docs/testing.md)과 [TS-002](docs/troubleshooting/002-testcontainers-context-load.md)에 정리했습니다.
+2026년 10월 19일에 보관된 전체 테스트 결과는 **81개 중 80개 성공, `contextLoads()` 1개 실패**입니다. 당시 로컬 PostgreSQL 연결이 실패한 원인과 이후 적용한 변경은 [테스트 실행 기록](docs/testing.md)과 [TS-002](docs/troubleshooting/002-testcontainers-context-load.md)에 정리했습니다.
 
 ## 설계 결정과 트러블슈팅
 
@@ -231,11 +231,11 @@ Docker가 실행 중이어야 합니다. Gradle 테스트 작업은 테스트 �
 | ADR-003 | [Redis 분산 락과 쿠폰 발급 트랜잭션](docs/adr/003-use-redis-lock-for-coupon-issuance.md) |
 | TS | [트러블슈팅 목록](docs/troubleshooting/README.md) |
 | TS-001 | [초과 발급은 막았는데 왜 요청이 충돌로 실패할까?](docs/troubleshooting/001-optimistic-lock-conflict.md) |
-| TS-002 | [Testcontainers를 사용하는데 왜 전체 테스트에서 하나만 실패할까?](docs/troubleshooting/002-testcontainers-context-load.md) |
+| TS-002 | [contextLoads가 로컬 PostgreSQL에 연결해 실패한 원인과 대응](docs/troubleshooting/002-testcontainers-context-load.md) |
 
 ## 한계와 다음 과제
 
-- `contextLoads()`의 DB 환경을 Testcontainers로 통일하고 로컬 DB 없이 전체 테스트를 검증합니다.
+- 로컬 PostgreSQL을 띄우지 않은 상태에서 전체 테스트를 재실행하고 결과를 기록합니다.
 - 관리자 계정 준비와 쿠폰 상태 전환을 API·초기 데이터 정책으로 정리합니다.
 - 같은 사용자 중복 요청, 서로 다른 쿠폰, 다중 인스턴스와 Redis 장애·타임아웃 경로의 테스트를 추가합니다.
 - 동일한 조건의 부하 테스트로 처리량·응답 시간·실패율을 측정한 뒤 락 전략을 다시 평가합니다.

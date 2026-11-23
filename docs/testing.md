@@ -10,15 +10,13 @@
 | --- | --- |
 | Repository·Service의 DB 통합 테스트 | Testcontainers PostgreSQL |
 | `lock` 패키지의 낙관적·비관적 락 테스트 | Testcontainers PostgreSQL |
-| Redis 락 테스트 2종 | Testcontainers PostgreSQL과 Redis |
-| `CouponRushApplicationTests` | 기본 설정의 `localhost:5432` PostgreSQL |
+| Redis 락·쿠폰 발급 API 테스트 | Testcontainers PostgreSQL과 Redis |
+| `CouponRushApplicationTests` | Testcontainers PostgreSQL |
 | 락 없음·`synchronized` 실험 | Java 메모리 객체 |
 
-전체 테스트를 실행하려면 Docker를 시작하고 로컬 PostgreSQL이 준비되었는지 확인합니다.
+Docker를 실행한 뒤 아래 명령으로 전체 테스트를 실행합니다. 테스트가 사용할 PostgreSQL과 Redis는 Testcontainers가 준비합니다.
 
 ```bash
-docker compose up -d
-docker compose exec postgres pg_isready -U couponrush -d coupon_rush
 ./gradlew test --rerun-tasks
 ```
 
@@ -85,10 +83,11 @@ Connection to localhost:5432 refused.
 Caused by: java.net.ConnectException: Connection refused
 ```
 
-해당 테스트에는 Testcontainers 연결 설정이 없어 기본 datasource를 사용합니다. 로컬 PostgreSQL을 준비한 뒤의 재실행 결과는 이 기록에 포함되어 있지 않습니다. 원인 분석과 테스트 환경을 통일할 계획은 [TS-002](troubleshooting/002-testcontainers-context-load.md)를 참고합니다.
+당시 `CouponRushApplicationTests`는 기본 데이터 소스를 사용했습니다. 이후 커밋 `673b849`에서 PostgreSQL 컨테이너와 `@ServiceConnection`을 추가했습니다. 원인 분석과 변경 후 컨텍스트 로딩 결과는 [TS-002](troubleshooting/002-testcontainers-context-load.md)에 정리했습니다.
 
 ## 아직 검증하지 않은 범위
 
+- 별도로 실행하는 로컬 PostgreSQL 없이 현재 브랜치에서 전체 테스트 재실행
 - 여러 애플리케이션 인스턴스 사이의 락 공유와 HTTP 요청을 통한 전체 발급 경로
 - Redis 장애·네트워크 단절·failover·락 타임아웃·인터럽트 처리 경로
 - 동일 사용자 중복 동시 요청과 서로 다른 쿠폰의 독립적인 진행
