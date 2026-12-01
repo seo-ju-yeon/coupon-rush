@@ -10,7 +10,8 @@
 | --- | --- |
 | Repository·Service의 DB 통합 테스트 | Testcontainers PostgreSQL |
 | `lock` 패키지의 낙관적·비관적 락 테스트 | Testcontainers PostgreSQL |
-| Redis 락·쿠폰 발급 API 테스트 | Testcontainers PostgreSQL과 Redis |
+| Redis 락 동시성 테스트·`CouponIssueControllerTest` | Testcontainers PostgreSQL과 Redis |
+| `CouponIssueRedisLockFacadeTest`·`CouponIssueLockFailureApiTest` | Mockito로 Redis와 발급 서비스를 대체. API 응답은 MockMvc로 검증 |
 | `CouponRushApplicationTests` | Testcontainers PostgreSQL |
 | 락 없음·`synchronized` 실험 | Java 메모리 객체 |
 
@@ -30,6 +31,25 @@ Docker를 실행한 뒤 아래 명령으로 전체 테스트를 실행합니다.
 ```
 
 Gradle HTML 보고서는 실행 후 `build/reports/tests/test/index.html`, XML 보고서는 `build/test-results/test/`에 생성됩니다. 다음 테스트 실행으로 보고서가 바뀔 수 있으므로, 비교할 결과는 실행 조건과 함께 별도로 보관해야 합니다.
+
+## Redis 락 장애 처리
+
+2026-12-01 20:33 KST에 `dev`의 `98f0106`에서 아래 네 클래스를 실행했습니다. **15개 통과, 실패 0개, 건너뜀 0개**입니다.
+
+```bash
+./gradlew test --rerun-tasks \
+  --tests '*CouponIssueRedisLockFacadeTest' \
+  --tests '*CouponIssueLockFailureApiTest' \
+  --tests '*CouponIssueControllerTest' \
+  --tests '*CouponRedisLockConcurrencyTest'
+```
+
+| 테스트 | 검증 방법과 결과 |
+| --- | --- |
+| [CouponIssueRedisLockFacadeTest](../src/test/java/dev/portfolio/couponrush/domain/coupon/service/CouponIssueRedisLockFacadeTest.java) · 7개 | Mockito로 락 대기 만료, 인터럽트, 연결·명령 예외를 주입해 오류 코드와 발급 서비스 미호출을 확인했습니다. 인터럽트 플래그는 복원됐습니다. 소유권 확인 실패 시 성공 응답이, 품절 후 해제 실패 시 원래 품절 예외가 보존됐습니다. |
+| [CouponIssueLockFailureApiTest](../src/test/java/dev/portfolio/couponrush/domain/coupon/controller/CouponIssueLockFailureApiTest.java) · 1개 | Redisson 클라이언트가 연결 예외를 던지도록 설정했습니다. MockMvc로 발급 API를 호출해 HTTP 503, `COUPON_ISSUE_LOCK_UNAVAILABLE`, 발급 서비스 미호출을 확인했습니다. |
+| [CouponIssueControllerTest](../src/test/java/dev/portfolio/couponrush/domain/coupon/controller/CouponIssueControllerTest.java) · 6개 | 실제 Redis에서 락을 얻고 PostgreSQL에 커밋한 뒤 `unlock()`에만 타임아웃 예외를 주입했습니다. 201 응답의 ID가 DB 발급 내역 한 건과 일치했고 발급 수량도 1이었습니다. 별도 테스트에서는 없는 사용자로 발급 시 404, 발급 수량·내역 0건, 같은 락의 해제와 재획득을 확인했습니다. |
+| [CouponRedisLockConcurrencyTest](../src/test/java/dev/portfolio/couponrush/domain/coupon/service/CouponRedisLockConcurrencyTest.java) · 1개 | 실제 Redis·PostgreSQL에서 20명이 수량 5인 쿠폰에 동시 발급을 요청했습니다. 성공 5건, 품절 15건, 락 타임아웃·버전 충돌·예상 밖 예외 0건이었고 DB 발급 수량과 내역은 각각 5였습니다. |
 
 ## 보관된 실행 기록
 
@@ -89,7 +109,7 @@ Caused by: java.net.ConnectException: Connection refused
 
 - 별도로 실행하는 로컬 PostgreSQL 없이 현재 브랜치에서 전체 테스트 재실행
 - 여러 애플리케이션 인스턴스 사이의 락 공유와 HTTP 요청을 통한 전체 발급 경로
-- Redis 장애·네트워크 단절·failover·락 타임아웃·인터럽트 처리 경로
+- 실제 네트워크 단절과 Redis 장애 전환 중 락 갱신·해제 및 복구 후 재획득
 - 동일 사용자 중복 동시 요청과 서로 다른 쿠폰의 독립적인 진행
 - 동일한 조건에서의 락 방식별 처리량·지연 시간 비교와 비관적 락 대기 시간 계측
 - 만료된 JWT 및 잘못된 발급자 JWT의 거부 테스트
