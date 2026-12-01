@@ -35,6 +35,10 @@ public enum ErrorCode {
             HttpStatus.NOT_FOUND,
             "쿠폰을 찾을 수 없습니다."
     ),
+    COUPON_OPEN_CONFLICT(
+            HttpStatus.CONFLICT,
+            "대기 상태인 쿠폰만 오픈할 수 있습니다. 쿠폰 상태를 다시 확인해 주세요."
+    ),
     INVALID_COUPON_PERIOD(
             HttpStatus.BAD_REQUEST,
             "쿠폰 발급 종료 일시는 시작 일시보다 늦어야 합니다."

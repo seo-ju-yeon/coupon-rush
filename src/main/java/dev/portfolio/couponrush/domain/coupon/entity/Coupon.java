@@ -75,6 +75,15 @@ public class Coupon {
         this.updatedAt = LocalDateTime.now();
     }
 
+    public void open() {
+        if (status != CouponStatus.READY) {
+            throw new BusinessException(ErrorCode.COUPON_OPEN_CONFLICT);
+        }
+
+        status = CouponStatus.OPEN;
+        updatedAt = LocalDateTime.now();
+    }
+
     // 쿠폰 발급 수량을 1 증가시킴
     public void increaseIssueQuantity() {
         if (issuedQuantity >= totalQuantity) {

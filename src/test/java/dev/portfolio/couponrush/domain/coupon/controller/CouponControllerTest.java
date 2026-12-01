@@ -1,20 +1,40 @@
 package dev.portfolio.couponrush.domain.coupon.controller;
 
+import dev.portfolio.couponrush.domain.coupon.entity.Coupon;
+import dev.portfolio.couponrush.domain.coupon.entity.CouponStatus;
 import dev.portfolio.couponrush.domain.coupon.repository.CouponRepository;
 import lombok.extern.log4j.Log4j2;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.orm.jpa.HibernatePropertiesCustomizer;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.LocalDateTime;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -28,6 +48,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @Testcontainers
 @AutoConfigureMockMvc
+@Import(CouponControllerTest.OpenConcurrencyConfig.class)
 // MockMvc로 쿠폰 API 요청을 보내 Controller의 응답을 검증함
 class CouponControllerTest {
 
@@ -43,6 +64,9 @@ class CouponControllerTest {
     // 테스트 간 쿠폰 데이터를 정리할 Repository를 주입받음
     @Autowired
     CouponRepository couponRepository;
+
+    @Autowired
+    CouponUpdateBarrier couponUpdateBarrier;
 
     @BeforeEach
     void setUp() {
@@ -82,6 +106,94 @@ class CouponControllerTest {
                 .andExpect(jsonPath("$.updatedAt", notNullValue()));
 
         log.info("쿠폰 생성 API 테스트 성공");
+    }
+
+    @Test
+    void adminCanOpenReadyCouponBeforeItStarts() throws Exception {
+        Coupon coupon = saveCoupon(CouponStatus.READY);
+
+        openAsAdmin(coupon.getId())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(coupon.getId()))
+                .andExpect(jsonPath("$.status").value("OPEN"));
+
+        Coupon saved = couponRepository.findById(coupon.getId()).orElseThrow();
+        assertThat(saved.getStatus()).isEqualTo(CouponStatus.OPEN);
+        assertThat(saved.getUpdatedAt()).isAfter(coupon.getUpdatedAt());
+        assertThat(saved.getStartsAt()).isEqualTo(coupon.getStartsAt());
+        assertThat(saved.getIssuedQuantity()).isZero();
+    }
+
+    @Test
+    void openCouponRequiresAuthentication() throws Exception {
+        mockMvc.perform(post("/api/coupons/{couponId}/open", 1L))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void userCannotOpenCoupon() throws Exception {
+        Coupon coupon = saveCoupon(CouponStatus.READY);
+
+        mockMvc.perform(post("/api/coupons/{couponId}/open", coupon.getId())
+                        .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("ACCESS_DENIED"));
+
+        assertThat(couponRepository.findById(coupon.getId()).orElseThrow().getStatus())
+                .isEqualTo(CouponStatus.READY);
+    }
+
+    @Test
+    void cannotOpenMissingCoupon() throws Exception {
+        openAsAdmin(Long.MAX_VALUE)
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("COUPON_NOT_FOUND"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = CouponStatus.class, names = "READY", mode = EnumSource.Mode.EXCLUDE)
+    void onlyReadyCouponsCanBeOpened(CouponStatus couponStatus) throws Exception {
+        Coupon coupon = saveCoupon(couponStatus);
+
+        openAsAdmin(coupon.getId())
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("COUPON_OPEN_CONFLICT"));
+
+        assertThat(couponRepository.findById(coupon.getId()).orElseThrow().getStatus())
+                .isEqualTo(couponStatus);
+    }
+
+    @Test
+    void concurrentOpenRequestsReturnOneSuccessAndOneConflict() throws Exception {
+        Coupon coupon = saveCoupon(CouponStatus.READY);
+        Callable<MvcResult> openCoupon = () -> openAsAdmin(coupon.getId()).andReturn();
+
+        // 두 요청이 READY 상태를 읽고 UPDATE를 시도할 때까지 기다림
+        CountDownLatch updatesReady = new CountDownLatch(2);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        couponUpdateBarrier.pendingUpdates = updatesReady;
+        MvcResult first;
+        MvcResult second;
+        try {
+            Future<MvcResult> firstRequest = executor.submit(openCoupon);
+            Future<MvcResult> secondRequest = executor.submit(openCoupon);
+            first = firstRequest.get(15, TimeUnit.SECONDS);
+            second = secondRequest.get(15, TimeUnit.SECONDS);
+        } finally {
+            couponUpdateBarrier.pendingUpdates = null;
+            executor.shutdownNow();
+        }
+
+        assertThat(updatesReady.getCount()).isZero();
+        int firstStatus = first.getResponse().getStatus();
+        assertThat(new int[]{firstStatus, second.getResponse().getStatus()})
+                .containsExactlyInAnyOrder(200, 409);
+        MvcResult conflict = firstStatus == 409 ? first : second;
+        jsonPath("$.code").value("COUPON_OPEN_CONFLICT").match(conflict);
+
+        Coupon saved = couponRepository.findById(coupon.getId()).orElseThrow();
+        assertThat(saved.getStatus()).isEqualTo(CouponStatus.OPEN);
+        assertThat(saved.getVersion()).isEqualTo(coupon.getVersion() + 1);
     }
 
     @Test
@@ -196,5 +308,56 @@ class CouponControllerTest {
                 .andExpect(jsonPath("$.message").value("쿠폰을 찾을 수 없습니다."));
 
         log.info("없는 쿠폰 조회 실패 테스트 성공: couponId={}", notFoundCouponId);
+    }
+
+    private Coupon saveCoupon(CouponStatus status) {
+        LocalDateTime startsAt = LocalDateTime.now().plusDays(1).withNano(0);
+        return couponRepository.saveAndFlush(
+                new Coupon("쿠폰 오픈 테스트", 1000, 100, startsAt, startsAt.plusDays(1), status)
+        );
+    }
+
+    private ResultActions openAsAdmin(Long couponId) throws Exception {
+        return mockMvc.perform(post("/api/coupons/{couponId}/open", couponId)
+                .with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN"))));
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class OpenConcurrencyConfig {
+
+        @Bean
+        CouponUpdateBarrier couponUpdateBarrier() {
+            return new CouponUpdateBarrier();
+        }
+
+        @Bean
+        HibernatePropertiesCustomizer couponUpdateInspector(CouponUpdateBarrier barrier) {
+            return properties ->
+                    properties.put("hibernate.session_factory.statement_inspector", barrier);
+        }
+    }
+
+    static class CouponUpdateBarrier implements StatementInspector {
+
+        private volatile CountDownLatch pendingUpdates;
+
+        @Override
+        public String inspect(String sql) {
+            CountDownLatch updates = pendingUpdates;
+            if (updates == null || !sql.stripLeading().startsWith("update coupons ")) {
+                return sql;
+            }
+
+            updates.countDown();
+            try {
+                if (!updates.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("두 요청이 쿠폰 UPDATE 직전까지 도달하지 않았습니다.");
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("쿠폰 UPDATE 대기가 중단됐습니다.", e);
+            }
+            return sql;
+        }
     }
 }

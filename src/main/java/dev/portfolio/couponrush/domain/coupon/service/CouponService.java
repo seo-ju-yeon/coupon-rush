@@ -52,9 +52,13 @@ public class CouponService {
     public CouponResponse getCoupon(Long couponId) {
         log.info("쿠폰 단건 조회 요청: couponId={}", couponId);
 
-        Coupon coupon = couponRepository.findById(couponId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.COUPON_NOT_FOUND));
+        return CouponResponse.from(findCoupon(couponId));
+    }
 
+    @Transactional
+    public CouponResponse openCoupon(Long couponId) {
+        Coupon coupon = findCoupon(couponId);
+        coupon.open();
         return CouponResponse.from(coupon);
     }
 
@@ -65,6 +69,11 @@ public class CouponService {
                 .stream()
                 .map(coupon -> CouponResponse.from(coupon))
                 .toList();
+    }
+
+    private Coupon findCoupon(Long couponId) {
+        return couponRepository.findById(couponId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.COUPON_NOT_FOUND));
     }
 
     private void validateCouponPeriod(CouponCreateRequest request) {
