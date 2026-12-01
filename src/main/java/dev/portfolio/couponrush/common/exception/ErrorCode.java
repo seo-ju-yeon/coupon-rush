@@ -53,6 +53,10 @@ public enum ErrorCode {
     ),
 
     // 쿠폰 발급
+    COUPON_ISSUE_OUTSIDE_PERIOD(
+            HttpStatus.BAD_REQUEST,
+            "현재 쿠폰 발급 가능 시간이 아닙니다."
+    ),
     COUPON_ISSUE_NOT_FOUND(
             HttpStatus.NOT_FOUND,
             "쿠폰 발급 내역을 찾을 수 없습니다."

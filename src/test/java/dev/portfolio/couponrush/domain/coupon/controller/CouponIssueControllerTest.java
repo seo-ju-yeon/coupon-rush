@@ -10,6 +10,8 @@ import dev.portfolio.couponrush.domain.user.repository.UserRepository;
 import lombok.extern.log4j.Log4j2;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 import org.redisson.client.RedisTimeoutException;
@@ -143,6 +145,34 @@ class CouponIssueControllerTest {
                 coupon.getId(),
                 user.getId()
         );
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource({
+            "발급 시작 전, 1, 2",
+            "발급 종료 후, -2, -1"
+    })
+    void issueCouponOutsidePeriodFails(String scenario, int startDayOffset, int endDayOffset)
+            throws Exception {
+        User user = userRepository.saveAndFlush(
+                new User("outside-period@example.com", "tester", TEST_PASSWORD_HASH)
+        );
+        LocalDateTime now = LocalDateTime.now();
+        Coupon coupon = couponRepository.saveAndFlush(new Coupon(
+                scenario, 1000, 100,
+                now.plusDays(startDayOffset), now.plusDays(endDayOffset), CouponStatus.OPEN
+        ));
+
+        mockMvc.perform(post("/api/coupons/{couponId}/issues", coupon.getId())
+                        .with(jwt().jwt(token -> token.subject(user.getId().toString()))
+                                .authorities(new SimpleGrantedAuthority("ROLE_USER"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("COUPON_ISSUE_OUTSIDE_PERIOD"))
+                .andExpect(jsonPath("$.message").value("현재 쿠폰 발급 가능 시간이 아닙니다."));
+
+        assertThat(couponIssueRepository.count()).isZero();
+        assertThat(couponRepository.findById(coupon.getId()).orElseThrow().getIssuedQuantity())
+                .isZero();
     }
 
     @Test

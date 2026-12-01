@@ -192,6 +192,7 @@ class CouponServiceTest {
 
             assertThat(e.getErrorCode())
                     .isEqualTo(ErrorCode.INVALID_COUPON_PERIOD);
+            assertThat(e.getMessage()).isEqualTo("쿠폰 발급 종료 일시는 시작 일시보다 늦어야 합니다.");
         }
     }
 

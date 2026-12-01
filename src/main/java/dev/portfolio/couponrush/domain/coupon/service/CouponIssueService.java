@@ -90,7 +90,7 @@ public class CouponIssueService {
         LocalDateTime now = LocalDateTime.now();
 
         if (now.isBefore(coupon.getStartsAt()) || now.isAfter(coupon.getEndsAt())) {
-            throw new BusinessException(ErrorCode.INVALID_COUPON_PERIOD);
+            throw new BusinessException(ErrorCode.COUPON_ISSUE_OUTSIDE_PERIOD);
         }
     }
 }

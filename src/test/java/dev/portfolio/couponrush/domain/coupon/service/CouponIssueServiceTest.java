@@ -192,7 +192,7 @@ class CouponIssueServiceTest {
     }
 
     @Test
-    void issueCouponWithInvalidPeriodFails() {
+    void issueCouponBeforeStartFails() {
         // 아직 발급 시작 전인 쿠폰을 저장함
         User user = userRepository.saveAndFlush(
                 new User("invalid-period@example.com", "tester", TEST_PASSWORD_HASH)
@@ -224,7 +224,7 @@ class CouponIssueServiceTest {
             );
 
             assertThat(e.getErrorCode())
-                    .isEqualTo(ErrorCode.INVALID_COUPON_PERIOD);
+                    .isEqualTo(ErrorCode.COUPON_ISSUE_OUTSIDE_PERIOD);
         }
     }
 
