@@ -50,15 +50,23 @@ public class CouponIssueRedisLockFacade {
                     userId
             );
         } finally {
-            if (lock.isHeldByCurrentThread()) {
-                lock.unlock();  // 락 해제
-
-                log.info(
-                        "Redis 락 해제 완료: lockKey={}, userId={}",
-                        lockKey, userId
-                );
-            }
+            releaseLock(lock, lockKey, userId);
         }
+    }
+
+    private void releaseLock(RLock lock, String lockKey, Long userId) {
+        try {
+            if (!lock.isHeldByCurrentThread()) {
+                log.warn("Redis 락 소유권 상실: lockKey={}, userId={}", lockKey, userId);
+                return;
+            }
+            lock.unlock();
+        } catch (RuntimeException e) {
+            // 발급 트랜잭션이 이미 끝났으므로 해제 실패가 발급 결과를 덮어쓰지 않게 함
+            log.warn("Redis 락 해제 실패: lockKey={}, userId={}", lockKey, userId, e);
+            return;
+        }
+        log.info("Redis 락 해제 완료: lockKey={}, userId={}", lockKey, userId);
     }
 
     private RLock acquireLock(String lockKey) {

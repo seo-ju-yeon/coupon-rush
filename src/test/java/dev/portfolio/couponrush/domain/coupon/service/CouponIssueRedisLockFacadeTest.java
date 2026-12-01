@@ -2,6 +2,7 @@ package dev.portfolio.couponrush.domain.coupon.service;
 
 import dev.portfolio.couponrush.common.exception.BusinessException;
 import dev.portfolio.couponrush.common.exception.ErrorCode;
+import dev.portfolio.couponrush.domain.coupon.dto.CouponIssueResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,6 +22,8 @@ import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -79,6 +82,33 @@ class CouponIssueRedisLockFacadeTest {
                 new RedisTimeoutException("Redis command timed out"),
                 new CompletionException(new RedisConnectionException("Redis connection failed"))
         );
+    }
+
+    @Test
+    void ownershipCheckFailurePreservesIssueResponse() throws InterruptedException {
+        CouponIssueResponse response = mock(CouponIssueResponse.class);
+        when(lock.tryLock(10, TimeUnit.SECONDS)).thenReturn(true);
+        when(couponIssueService.issueCoupon(1L, 2L)).thenReturn(response);
+        when(lock.isHeldByCurrentThread()).thenThrow(new RedisConnectionException("Redis disconnected"));
+
+        assertThat(facade.issueCoupon(1L, 2L)).isSameAs(response);
+        verify(lock, never()).unlock();
+    }
+
+    @Test
+    void unlockFailurePreservesOriginalServiceException() throws InterruptedException {
+        BusinessException soldOut = new BusinessException(ErrorCode.COUPON_SOLD_OUT);
+        when(lock.tryLock(10, TimeUnit.SECONDS)).thenReturn(true);
+        when(couponIssueService.issueCoupon(1L, 2L)).thenThrow(soldOut);
+        when(lock.isHeldByCurrentThread()).thenReturn(true);
+        doThrow(new IllegalMonitorStateException("Lock ownership lost")).when(lock).unlock();
+
+        BusinessException exception = assertThrows(
+                BusinessException.class, () -> facade.issueCoupon(1L, 2L)
+        );
+
+        assertThat(exception).isSameAs(soldOut);
+        verify(lock).unlock();
     }
 
     @Test
