@@ -2,7 +2,7 @@
 
 한정 수량 쿠폰의 생성·발급·사용을 구현하고, 동시성 제어 방식에 따라 데이터 정합성과 요청 실패 양상이 어떻게 달라지는지 비교한 Spring Boot 백엔드 학습 프로젝트입니다.
 
-`lock-lab` 브랜치에서는 쿠폰 발급 기능과 별도의 락 실험 테스트를 함께 살펴볼 수 있습니다. 현재 발급 API에는 Redis 분산 락을 적용했으며, 비교 실험은 로컬 환경의 한 JVM에서 진행했습니다.
+쿠폰 발급 API에는 Redis 분산 락을 적용했으며, 락 방식별 비교 실험은 로컬 환경의 한 JVM에서 진행했습니다.
 
 ## 핵심 실험과 배운 점
 
@@ -68,6 +68,7 @@ flowchart LR
 | `POST` | `/api/auth/login` | 로그인 및 JWT 발급 | 공개 |
 | `GET` | `/api/users/me` | 로그인한 사용자 본인 정보 조회 | 인증 필요 |
 | `POST` | `/api/coupons` | 수량·할인 금액·기간을 지정해 쿠폰 생성 | `ADMIN` |
+| `POST` | `/api/coupons/{couponId}/open` | 쿠폰 상태를 `READY`에서 `OPEN`으로 전환 | `ADMIN` |
 | `GET` | `/api/coupons` | 쿠폰 목록 조회 | 공개 |
 | `GET` | `/api/coupons/{couponId}` | 쿠폰 단건 조회 | 공개 |
 | `POST` | `/api/coupons/{couponId}/issues` | 상태·기간·재고·중복 여부 확인 후 발급 | `USER`, `ADMIN` |
@@ -75,7 +76,7 @@ flowchart LR
 
 본인 정보 조회, 쿠폰 발급, 주문 생성에 사용하는 사용자 ID는 JWT의 `subject`에서 가져옵니다. `role`은 API 권한 검사에 사용하며, 미인증 요청은 401, 권한이 부족한 요청은 403으로 응답합니다. 주문 생성과 쿠폰 사용 상태 변경은 한 트랜잭션으로 처리하고, DB 유일 제약으로 같은 발급 쿠폰의 중복 주문을 제한합니다.
 
-쿠폰은 `READY` 상태로 생성되며 발급은 `OPEN` 상태에서만 가능합니다. 현재 브랜치에는 상태 전환 API가 없어, 수동 데모에는 아래의 로컬 데이터 준비 과정이 필요합니다.
+쿠폰은 `READY` 상태로 생성됩니다. 관리자는 발급 시작 전에 쿠폰을 `OPEN`으로 전환할 수 있으며, 사용자는 쿠폰이 `OPEN`이고 설정된 기간 내에 있을 때 발급받을 수 있습니다. `OPEN` 쿠폰에 기간 밖에서 발급을 요청하면 `400 COUPON_ISSUE_OUTSIDE_PERIOD`를 반환합니다.
 
 ## 데이터베이스 구조
 
@@ -138,7 +139,7 @@ JDK 21과 Docker 및 Docker Compose가 필요합니다.
 ### 1. 브랜치 복제와 인프라 실행
 
 ```bash
-git clone --branch lock-lab https://github.com/seo-ju-yeon/coupon-rush.git
+git clone --branch main https://github.com/seo-ju-yeon/coupon-rush.git
 cd coupon-rush
 docker compose up -d
 docker compose ps
@@ -161,9 +162,9 @@ IntelliJ IDEA로 실행한다면 실행 구성의 환경 변수에 `JWT_SECRET`�
 
 Flyway 마이그레이션과 Hibernate 검증이 완료되면 [Swagger UI](http://localhost:8080/swagger-ui/index.html)에서 API를 호출할 수 있습니다. 명세는 [OpenAPI JSON](http://localhost:8080/v3/api-docs)으로 제공합니다.
 
-### 3. 로컬에서 생성·발급·주문 확인
+### 3. 로컬에서 생성·오픈·발급·주문 확인
 
-현재 없는 관리자 등록·쿠폰 상태 전환 API를 대신해, 데모용 데이터만 로컬 DB에서 준비합니다.
+데모용 관리자 권한을 로컬 DB에서 부여한 뒤 Swagger에서 쿠폰 생성부터 주문까지 진행합니다.
 
 1. Swagger의 `POST /api/users`로 `admin@example.com` 계정을 생성합니다. 이메일·닉네임·8자 이상의 비밀번호를 입력합니다.
 2. 아래 명령으로 해당 계정의 역할을 변경합니다.
@@ -173,14 +174,9 @@ docker compose exec postgres psql -U couponrush -d coupon_rush -c "UPDATE users 
 ```
 
 3. `POST /api/auth/login`으로 로그인하고 응답의 `accessToken`을 Swagger의 **Authorize**에 입력합니다. 역할 변경 전에 발급한 토큰이 있다면 다시 로그인해야 합니다.
-4. `POST /api/coupons`로 쿠폰을 생성합니다. 시작 일시는 현재보다 이전, 종료 일시는 현재보다 이후로 입력하고 응답의 `id`를 확인합니다.
-5. 다음 SQL의 `1`을 생성된 쿠폰 ID로 바꾸어 실행합니다. 결과가 `OPEN`인지 확인합니다.
-
-```bash
-docker compose exec postgres psql -U couponrush -d coupon_rush -c "UPDATE coupons SET status = 'OPEN', version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = 1 AND status = 'READY' RETURNING id, status, starts_at, ends_at;"
-```
-
-6. 별도 일반 사용자 계정을 생성하고 로그인합니다. Swagger의 토큰을 해당 사용자의 것으로 교체한 뒤 `POST /api/coupons/{couponId}/issues`를 호출합니다. 요청 본문은 필요하지 않습니다.
+4. `POST /api/coupons`로 쿠폰을 생성합니다. 바로 발급을 시도할 수 있도록 시작 일시는 현재보다 이전, 종료 일시는 현재보다 이후로 입력합니다. 응답의 `status`가 `READY`인지 확인하고 `id`를 기록합니다.
+5. 관리자 토큰으로 `POST /api/coupons/{couponId}/open`을 호출합니다. 경로에 4단계의 쿠폰 ID를 입력하고 `200` 응답의 `status`가 `OPEN`인지 확인합니다.
+6. 별도 일반 사용자 계정을 생성하고 로그인합니다. Swagger의 토큰을 해당 사용자의 것으로 교체한 뒤 같은 쿠폰 ID로 `POST /api/coupons/{couponId}/issues`를 호출합니다. 요청 본문은 필요하지 않습니다.
 7. 발급 응답의 `id`를 `couponIssueId`로 지정하고, 할인 금액 이상의 `originalAmount`로 `POST /api/orders`를 호출합니다. 같은 쿠폰의 재발급과 사용한 발급 내역의 재사용은 거부됩니다.
 
 ### 4. 종료
@@ -236,7 +232,7 @@ Docker를 실행한 뒤 아래 명령으로 전체 테스트를 실행합니다.
 ## 한계와 다음 과제
 
 - 로컬 PostgreSQL을 띄우지 않은 상태에서 전체 테스트를 재실행하고 결과를 기록합니다.
-- 관리자 계정 준비와 쿠폰 상태 전환을 API·초기 데이터 정책으로 정리합니다.
+- 로컬 데모용 관리자 계정의 초기 데이터 준비 방식을 정리합니다.
 - 같은 사용자 중복 요청, 서로 다른 쿠폰, 다중 인스턴스와 Redis 장애·타임아웃 경로의 테스트를 추가합니다.
 - 동일한 조건의 부하 테스트로 처리량·응답 시간·실패율을 측정한 뒤 락 전략을 다시 평가합니다.
 - 현재 없는 Refresh Token, 로그아웃·토큰 폐기 기능의 필요성과 정책을 검토합니다.
