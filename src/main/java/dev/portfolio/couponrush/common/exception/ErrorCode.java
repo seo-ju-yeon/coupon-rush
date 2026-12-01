@@ -57,6 +57,10 @@ public enum ErrorCode {
             HttpStatus.SERVICE_UNAVAILABLE,
             "쿠폰 발급 요청이 많습니다. 잠시 후 다시 시도해 주세요."
     ),
+    COUPON_ISSUE_LOCK_UNAVAILABLE(
+            HttpStatus.SERVICE_UNAVAILABLE,
+            "일시적으로 쿠폰을 발급할 수 없습니다. 잠시 후 다시 시도해 주세요."
+    ),
     DUPLICATE_COUPON_ISSUE(
             HttpStatus.CONFLICT,
             "이미 발급받은 쿠폰입니다."

@@ -5,13 +5,19 @@ import dev.portfolio.couponrush.common.exception.ErrorCode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
+import org.redisson.client.RedisConnectionException;
+import org.redisson.client.RedisTimeoutException;
 
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -51,6 +57,28 @@ class CouponIssueRedisLockFacadeTest {
         assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.COUPON_ISSUE_LOCK_TIMEOUT);
         verifyNoInteractions(couponIssueService);
         verify(lock, never()).unlock();
+    }
+
+    @ParameterizedTest
+    @MethodSource("redisFailures")
+    void redisFailureDuringAcquisitionSkipsIssuance(RuntimeException failure) throws InterruptedException {
+        when(lock.tryLock(10, TimeUnit.SECONDS)).thenThrow(failure);
+
+        BusinessException exception = assertThrows(
+                BusinessException.class, () -> facade.issueCoupon(1L, 2L)
+        );
+
+        assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.COUPON_ISSUE_LOCK_UNAVAILABLE);
+        verifyNoInteractions(couponIssueService);
+        verify(lock, never()).unlock();
+    }
+
+    static Stream<RuntimeException> redisFailures() {
+        return Stream.of(
+                new RedisConnectionException("Redis connection failed"),
+                new RedisTimeoutException("Redis command timed out"),
+                new CompletionException(new RedisConnectionException("Redis connection failed"))
+        );
     }
 
     @Test

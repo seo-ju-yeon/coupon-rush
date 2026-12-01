@@ -37,7 +37,8 @@ public class CouponIssueController {
             @ApiResponse(responseCode = "201", description = "쿠폰 발급 성공"),
             @ApiResponse(responseCode = "400", description = "요청값 또는 쿠폰 발급 기간 검증 실패"),
             @ApiResponse(responseCode = "404", description = "쿠폰 또는 사용자를 찾을 수 없음"),
-            @ApiResponse(responseCode = "409", description = "발급 불가, 수량 소진 또는 중복 발급")
+            @ApiResponse(responseCode = "409", description = "발급 불가, 수량 소진 또는 중복 발급"),
+            @ApiResponse(responseCode = "503", description = "락 획득 대기 만료, 인터럽트 또는 Redis 장애")
     })
     @PostMapping("/{couponId}/issues")
     @ResponseStatus(HttpStatus.CREATED)
